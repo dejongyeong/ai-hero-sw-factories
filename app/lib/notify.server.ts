@@ -2,10 +2,12 @@ import { Knock } from "@knocklabs/node";
 import { and, count, eq, ne } from "drizzle-orm";
 import type { Db } from "~/db";
 import {
+  CourseStatus,
   RefundRequestStatus,
   UserRole,
   coupons,
   courses,
+  enrollments,
   lessons,
   modules,
   purchases,
@@ -813,6 +815,68 @@ export async function notifySeatClaimed(
         claimed_seats: seats.claimed,
         total_seats: seats.total,
         url: teamHref(),
+      },
+    });
+  });
+}
+
+/**
+ * Called once a lesson is added: New lessons tells every Student enrolled on
+ * its course. Knock batches these per course over a fixed 24 hours, keyed on
+ * `course_id`.
+ */
+export async function notifyNewLesson(
+  db: Db,
+  lessonId: number,
+  transport: NotificationTransport = defaultTransport()
+): Promise<void> {
+  await deliver(NotificationWorkflow.NewLessons, async () => {
+    const lesson = db
+      .select({
+        id: lessons.id,
+        title: lessons.title,
+        courseId: courses.id,
+        courseTitle: courses.title,
+        courseSlug: courses.slug,
+        courseStatus: courses.status,
+        instructorId: courses.instructorId,
+      })
+      .from(lessons)
+      .innerJoin(modules, eq(lessons.moduleId, modules.id))
+      .innerJoin(courses, eq(modules.courseId, courses.id))
+      .where(eq(lessons.id, lessonId))
+      .get();
+    // Only a course Published right now: a Draft or Archived one sends nothing.
+    if (!lesson || lesson.courseStatus !== CourseStatus.Published) return;
+
+    // Everyone enrolled right now, bought or Claimed. A Lapsed Student has no
+    // Enrollment, and a Team Admin has one only if they Claimed a Seat or
+    // bought the course for themselves. The course's Instructor and Platform
+    // Admins never get it, even if enrolled.
+    const students = db
+      .select({ id: users.id, name: users.name, email: users.email })
+      .from(enrollments)
+      .innerJoin(users, eq(enrollments.userId, users.id))
+      .where(
+        and(
+          eq(enrollments.courseId, lesson.courseId),
+          ne(users.id, lesson.instructorId),
+          ne(users.role, UserRole.Admin)
+        )
+      )
+      .orderBy(users.id)
+      .all();
+    if (students.length === 0) return;
+
+    await transport.trigger(NotificationWorkflow.NewLessons, {
+      recipients: students.map(personFor),
+      data: {
+        lesson_id: lesson.id,
+        course_id: lesson.courseId,
+        lesson_title: lesson.title,
+        course_title: lesson.courseTitle,
+        course_slug: lesson.courseSlug,
+        url: courseHref(lesson.courseSlug),
       },
     });
   });

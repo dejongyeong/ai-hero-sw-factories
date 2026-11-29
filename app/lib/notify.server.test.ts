@@ -20,6 +20,7 @@ import {
   archiveCommentNotifications,
   knockTransport,
   notifyCommentPosted,
+  notifyNewLesson,
   notifyNewPurchase,
   notifyRefundFailed,
   notifyRefundIssued,
@@ -1466,6 +1467,217 @@ describe("notifySeatClaimed", () => {
 
     await expect(
       notifySeatClaimed(db, seatId, failing)
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe("notifyNewLesson", () => {
+  function enroll(userId: number) {
+    db.insert(schema.enrollments).values({ userId, courseId }).run();
+  }
+
+  it("sends New lessons to a Student enrolled on the Published course", async () => {
+    enroll(student.id);
+    const { transport, triggers } = recordingTransport();
+
+    await notifyNewLesson(db, lessonId, transport);
+
+    expect(triggers).toHaveLength(1);
+    expect(triggers[0].workflowKey).toBe("new-lessons");
+    expect(triggers[0].recipients).toEqual([
+      {
+        id: `cadence-${student.id}`,
+        name: "Liam",
+        email: "liam@example.com",
+      },
+    ]);
+  });
+
+  it.each([CourseStatus.Draft, CourseStatus.Archived])(
+    "sends nothing for a lesson added to a %s course",
+    async (status) => {
+      db.update(schema.courses)
+        .set({ status })
+        .where(eq(schema.courses.id, courseId))
+        .run();
+      enroll(student.id);
+      const { transport, triggers } = recordingTransport();
+
+      await notifyNewLesson(db, lessonId, transport);
+
+      expect(triggers).toEqual([]);
+    }
+  );
+
+  it("leaves out the course's Instructor and a Platform Admin, even when enrolled", async () => {
+    const admin = db
+      .insert(schema.users)
+      .values({ name: "Ada", email: "ada@example.com", role: UserRole.Admin })
+      .returning()
+      .get();
+    enroll(instructor.id);
+    enroll(admin.id);
+    enroll(student.id);
+    const { transport, triggers } = recordingTransport();
+
+    await notifyNewLesson(db, lessonId, transport);
+
+    expect(triggers.map((t) => t.recipients.map((r) => r.id))).toEqual([
+      [`cadence-${student.id}`],
+    ]);
+  });
+
+  it("sends nothing when nobody is enrolled", async () => {
+    const { transport, triggers } = recordingTransport();
+
+    await notifyNewLesson(db, lessonId, transport);
+
+    expect(triggers).toEqual([]);
+  });
+
+  it("sends to a Student who bought the course and one who Claimed a Seat alike", async () => {
+    // Liam bought it; Maya Claimed a Seat on a Team Licence Tara bought.
+    db.insert(schema.purchases)
+      .values({ userId: student.id, courseId, amountPaid: 7900 })
+      .run();
+    enroll(student.id);
+    const teamAdmin = db
+      .insert(schema.users)
+      .values({
+        name: "Tara",
+        email: "tara@example.com",
+        role: UserRole.Student,
+      })
+      .returning()
+      .get();
+    const team = db.insert(schema.teams).values({}).returning().get();
+    const licence = db
+      .insert(schema.purchases)
+      .values({ userId: teamAdmin.id, courseId, amountPaid: 7900 * 2 })
+      .returning()
+      .get();
+    db.insert(schema.coupons)
+      .values({
+        teamId: team.id,
+        courseId,
+        code: "SEAT-1",
+        purchaseId: licence.id,
+        redeemedByUserId: otherStudent.id,
+        redeemedAt: new Date().toISOString(),
+      })
+      .run();
+    enroll(otherStudent.id);
+    const { transport, triggers } = recordingTransport();
+
+    await notifyNewLesson(db, lessonId, transport);
+
+    expect(triggers).toHaveLength(1);
+    expect(triggers[0].recipients).toEqual([
+      {
+        id: `cadence-${student.id}`,
+        name: "Liam",
+        email: "liam@example.com",
+      },
+      {
+        id: `cadence-${otherStudent.id}`,
+        name: "Maya",
+        email: "maya@example.com",
+      },
+    ]);
+  });
+
+  it("leaves out a Lapsed Student, whose Refund Request was approved", async () => {
+    const admin = db
+      .insert(schema.users)
+      .values({ name: "Ada", email: "ada@example.com", role: UserRole.Admin })
+      .returning()
+      .get();
+    const purchase = db
+      .insert(schema.purchases)
+      .values({ userId: student.id, courseId, amountPaid: 7900 })
+      .returning()
+      .get();
+    enroll(student.id);
+    enroll(otherStudent.id);
+    const raised = raiseRefundRequest(
+      db,
+      purchase.id,
+      student.id,
+      "It wasn't what I expected.",
+      new Date()
+    );
+    if (!raised.ok) throw new Error(raised.error);
+    const decided = await decideRefundRequest(
+      db,
+      raised.refundRequestId,
+      admin.id,
+      RefundRequestStatus.Approved,
+      recordingTransport().transport
+    );
+    expect(decided.ok).toBe(true);
+    const { transport, triggers } = recordingTransport();
+
+    await notifyNewLesson(db, lessonId, transport);
+
+    expect(triggers.map((t) => t.recipients.map((r) => r.id))).toEqual([
+      [`cadence-${otherStudent.id}`],
+    ]);
+  });
+
+  it("leaves out a Team Admin who isn't enrolled, and includes one who is", async () => {
+    const [notEnrolled, enrolled] = ["Tara", "Theo"].map((name) =>
+      db
+        .insert(schema.users)
+        .values({
+          name,
+          email: `${name.toLowerCase()}@example.com`,
+          role: UserRole.Student,
+        })
+        .returning()
+        .get()
+    );
+    const team = db.insert(schema.teams).values({}).returning().get();
+    db.insert(schema.teamMembers)
+      .values([
+        { teamId: team.id, userId: notEnrolled.id, role: TeamMemberRole.Admin },
+        { teamId: team.id, userId: enrolled.id, role: TeamMemberRole.Admin },
+      ])
+      .run();
+    db.insert(schema.purchases)
+      .values({ userId: notEnrolled.id, courseId, amountPaid: 7900 * 2 })
+      .run();
+    enroll(enrolled.id);
+    const { transport, triggers } = recordingTransport();
+
+    await notifyNewLesson(db, lessonId, transport);
+
+    expect(triggers.map((t) => t.recipients.map((r) => r.id))).toEqual([
+      [`cadence-${enrolled.id}`],
+    ]);
+  });
+
+  it("carries the lesson, the course as its batch key, and a link to the course page", async () => {
+    enroll(student.id);
+    const { transport, triggers } = recordingTransport();
+
+    await notifyNewLesson(db, lessonId, transport);
+
+    expect(triggers[0].actor).toBeUndefined();
+    expect(triggers[0].data).toEqual({
+      lesson_id: lessonId,
+      course_id: courseId,
+      lesson_title: "Generics",
+      course_title: "Introduction to TypeScript",
+      course_slug: "intro-ts",
+      url: "/courses/intro-ts",
+    });
+  });
+
+  it("does not throw when the transport fails", async () => {
+    enroll(student.id);
+
+    await expect(
+      notifyNewLesson(db, lessonId, failing)
     ).resolves.toBeUndefined();
   });
 });

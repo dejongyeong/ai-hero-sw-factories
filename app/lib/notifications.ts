@@ -20,6 +20,7 @@ export const NotificationWorkflow = {
   RefundFailedAdmin: "refund-failed-admin",
   NewPurchase: "new-purchase",
   SeatClaimed: "seat-claimed",
+  NewLessons: "new-lessons",
 } as const;
 
 export type NotificationWorkflow =
@@ -40,7 +41,12 @@ export type SentencePart = { text: string; bold: boolean };
  * The Feed category a Notification is filed under, as shown on its row. Each
  * new workflow adds its category here.
  */
-export type FeedCategory = "Discussions" | "Refunds" | "Enrollments" | "Team";
+export type FeedCategory =
+  | "Discussions"
+  | "Refunds"
+  | "Enrollments"
+  | "Team"
+  | "Lessons";
 
 export type DescribedNotification = {
   sentence: SentencePart[];
@@ -292,6 +298,34 @@ const workflows = {
       ],
       href: data.url,
       category: "Team",
+    })
+  ),
+  [NotificationWorkflow.NewLessons]: workflow(
+    z.object({
+      lesson_id: z.number().int(),
+      // The batch key.
+      course_id: z.number().int(),
+      lesson_title: z.string(),
+      course_title: z.string(),
+      course_slug: z.string(),
+      url: z.string().startsWith("/"),
+    }),
+    (data, count) => ({
+      sentence:
+        count > 1
+          ? [
+              { text: `${count} new lessons`, bold: true },
+              { text: " in ", bold: false },
+              { text: data.course_title, bold: true },
+            ]
+          : [
+              { text: data.lesson_title, bold: true },
+              { text: " was added to ", bold: false },
+              { text: data.course_title, bold: true },
+            ],
+      // Always the course page, however many lessons the batch holds.
+      href: data.url,
+      category: "Lessons",
     })
   ),
 } satisfies Record<NotificationWorkflow, unknown>;

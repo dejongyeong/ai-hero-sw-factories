@@ -10,6 +10,7 @@ import type { FeedItem } from "@knocklabs/client";
 import {
   AlertCircle,
   Banknote,
+  BookPlus,
   Bell,
   BellOff,
   Check,
@@ -634,6 +635,10 @@ const ROW_ICONS = {
   [NotificationWorkflow.SeatClaimed]: {
     icon: <UserCheck className="size-4" />,
     tone: "bg-violet-100 text-violet-600 dark:bg-violet-950",
+  },
+  [NotificationWorkflow.NewLessons]: {
+    icon: <BookPlus className="size-4" />,
+    tone: "bg-sky-100 text-sky-600 dark:bg-sky-950",
   },
 } satisfies Record<NotificationWorkflow, RowIcon>;
 
