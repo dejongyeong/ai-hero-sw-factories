@@ -251,7 +251,10 @@ function getLessonWithCourse(db: Db, lessonId: number) {
     .select({
       lessonId: lessons.id,
       lessonTitle: lessons.title,
+      courseId: courses.id,
+      courseTitle: courses.title,
       courseSlug: courses.slug,
+      courseStatus: courses.status,
       instructorId: courses.instructorId,
     })
     .from(lessons)
@@ -831,23 +834,13 @@ export async function notifyNewLesson(
   transport: NotificationTransport = defaultTransport()
 ): Promise<void> {
   await deliver(NotificationWorkflow.NewLessons, async () => {
-    const lesson = db
-      .select({
-        id: lessons.id,
-        title: lessons.title,
-        courseId: courses.id,
-        courseTitle: courses.title,
-        courseSlug: courses.slug,
-        courseStatus: courses.status,
-        instructorId: courses.instructorId,
-      })
-      .from(lessons)
-      .innerJoin(modules, eq(lessons.moduleId, modules.id))
-      .innerJoin(courses, eq(modules.courseId, courses.id))
-      .where(eq(lessons.id, lessonId))
-      .get();
+    const lessonInCourse = getLessonWithCourse(db, lessonId);
     // Only a course Published right now: a Draft or Archived one sends nothing.
-    if (!lesson || lesson.courseStatus !== CourseStatus.Published) return;
+    if (
+      !lessonInCourse ||
+      lessonInCourse.courseStatus !== CourseStatus.Published
+    )
+      return;
 
     // Everyone enrolled right now, bought or Claimed. A Lapsed Student has no
     // Enrollment, and a Team Admin has one only if they Claimed a Seat or
@@ -859,8 +852,8 @@ export async function notifyNewLesson(
       .innerJoin(users, eq(enrollments.userId, users.id))
       .where(
         and(
-          eq(enrollments.courseId, lesson.courseId),
-          ne(users.id, lesson.instructorId),
+          eq(enrollments.courseId, lessonInCourse.courseId),
+          ne(users.id, lessonInCourse.instructorId),
           ne(users.role, UserRole.Admin)
         )
       )
@@ -871,12 +864,12 @@ export async function notifyNewLesson(
     await transport.trigger(NotificationWorkflow.NewLessons, {
       recipients: students.map(personFor),
       data: {
-        lesson_id: lesson.id,
-        course_id: lesson.courseId,
-        lesson_title: lesson.title,
-        course_title: lesson.courseTitle,
-        course_slug: lesson.courseSlug,
-        url: courseHref(lesson.courseSlug),
+        lesson_id: lessonInCourse.lessonId,
+        course_id: lessonInCourse.courseId,
+        lesson_title: lessonInCourse.lessonTitle,
+        course_title: lessonInCourse.courseTitle,
+        course_slug: lessonInCourse.courseSlug,
+        url: courseHref(lessonInCourse.courseSlug),
       },
     });
   });
