@@ -42,17 +42,29 @@ export type SentencePart = { text: string; bold: boolean };
  * new workflow adds its category here.
  */
 export type FeedCategory =
-  | "Discussions"
-  | "Refunds"
-  | "Enrollments"
-  | "Team"
-  | "Lessons";
+  "Discussions" | "Refunds" | "Enrollments" | "Team" | "Lessons";
 
 export type DescribedNotification = {
   sentence: SentencePart[];
   href: string;
   category: FeedCategory;
 };
+
+/**
+ * A batch's sentence: "**3 new questions** on **Generics**". `noun` is plural.
+ */
+function batchSentence(
+  count: number,
+  noun: string,
+  preposition: string,
+  subject: string
+): SentencePart[] {
+  return [
+    { text: `${count} new ${noun}`, bold: true },
+    { text: ` ${preposition} `, bold: false },
+    { text: subject, bold: true },
+  ];
+}
 
 /**
  * Pairs a workflow's trigger data schema with how to describe it. `describe`
@@ -127,11 +139,7 @@ const workflows = {
       return {
         sentence:
           count > 1
-            ? [
-                { text: `${count} new questions`, bold: true },
-                { text: " on ", bold: false },
-                { text: data.lesson_title, bold: true },
-              ]
+            ? batchSentence(count, "questions", "on", data.lesson_title)
             : [
                 { text: data.actor_name, bold: true },
                 { text: " asked a question on ", bold: false },
@@ -257,11 +265,7 @@ const workflows = {
     (data, count) => ({
       sentence:
         count > 1
-          ? [
-              { text: `${count} new purchases`, bold: true },
-              { text: " of ", bold: false },
-              { text: data.course_title, bold: true },
-            ]
+          ? batchSentence(count, "purchases", "of", data.course_title)
           : [
               { text: data.actor_name, bold: true },
               {
@@ -313,11 +317,7 @@ const workflows = {
     (data, count) => ({
       sentence:
         count > 1
-          ? [
-              { text: `${count} new lessons`, bold: true },
-              { text: " in ", bold: false },
-              { text: data.course_title, bold: true },
-            ]
+          ? batchSentence(count, "lessons", "in", data.course_title)
           : [
               { text: data.lesson_title, bold: true },
               { text: " was added to ", bold: false },
