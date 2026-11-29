@@ -163,6 +163,10 @@ _Avoid_: Sale notification, New enrollment, New sale
 The Notification telling the person who bought a Team Licence that a Student Claimed one of its Seats, such as "Liam claimed a seat on Introduction to TypeScript (3/5)", counting that Team Licence's Claimed and total Seats after the Claim. The Claiming Student gets nothing, a refused Claim sends nothing, and no Notification is sent when the Team Admin claims a Seat on their own Team Licence. It isn't batched, links to the team page, is on by default and can be switched off.
 _Avoid_: Seat redeemed, Coupon redeemed, Seat notification
 
+**New lessons**:
+The Notification telling every Student enrolled on a course, whether they bought it or Claimed a Seat, that a lesson was added to it, such as "Generics was added to Introduction to TypeScript". It is sent only when the course is Published at the moment the lesson is added: nothing is sent for a Draft or Archived course, for a course becoming Published, or for an edited lesson. Lapsed Students, the course's Instructor and Platform Admins never get it, and a Team Admin gets it only if enrolled themselves. Lessons on one course are batched over a fixed 24 hours from the first one added, so a burst reads as one, such as "3 new lessons in Introduction to TypeScript". It links to the course page, is on by default and can be switched off.
+_Avoid_: Lesson notification, Course update, New content
+
 **Refund Request raised**:
 The Notification telling every Platform Admin, except one who raised it themselves, that a Refund Request was raised, such as "Liam requested a refund for Introduction to TypeScript ($79.00)". It links to the Refund Request on the admin queue. A Platform Admin can switch it off.
 _Avoid_: Refund alert, New refund
