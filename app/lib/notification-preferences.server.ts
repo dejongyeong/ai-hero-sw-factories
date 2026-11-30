@@ -1,87 +1,57 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { Db } from "~/db";
-import {
-  TeamMemberRole,
-  UserRole,
-  enrollments,
-  teamMembers,
-  users,
-} from "~/db/schema";
+import { users } from "~/db/schema";
 import { Knock } from "@knocklabs/node";
 import { knockConfig, knockUserId } from "~/lib/knock.server";
+import {
+  canReceive,
+  recipientFacts,
+} from "~/lib/notification-audience.server";
 import { NotificationWorkflow } from "~/lib/notifications";
 
 // ─── Notification preferences ───
-// One on/off switch per switchable Notification the person can receive.
-
-/** What a person is, as far as which Notifications can reach them. */
-type Recipient = {
-  role: UserRole;
-  isTeamAdmin: boolean;
-  isEnrolled: boolean;
-};
+// One on/off switch per switchable Notification the person can receive. Who
+// can receive each is decided in notification-audience.server.ts, which the
+// Feed's filter chips come from too.
 
 /**
- * Someone who learns on Cadence: anyone with an Enrollment, or a Student who
- * may enrol. A Team Admin is a Student by role but buying Seats doesn't make
- * them a learner, so they count only once enrolled themselves.
- */
-function isLearner(p: Recipient) {
-  return p.isEnrolled || (p.role === UserRole.Student && !p.isTeamAdmin);
-}
-
-/** Staff post Comments on any lesson they look after. */
-function isStaff(p: Recipient) {
-  return p.role === UserRole.Instructor || p.role === UserRole.Admin;
-}
-
-/**
- * Every switchable Notification, in catalogue order, with who can receive it.
- * Refund outcomes are always sent, so they have no switch.
+ * Every switchable Notification, in catalogue order. Refund outcomes are
+ * always sent, so they have no switch.
  */
 const SWITCHES: {
   workflow: NotificationWorkflow;
   label: string;
   description: string;
-  canReceive: (person: Recipient) => boolean;
 }[] = [
   {
-    // Anyone who can post a Comment can be replied to.
     workflow: NotificationWorkflow.CommentReply,
     label: "Comment reply",
     description: "Someone replies to a Comment you posted.",
-    canReceive: (p) => isStaff(p) || isLearner(p),
   },
   {
     workflow: NotificationWorkflow.NewQuestion,
     label: "New question",
     description: "A Student asks a Question on one of your lessons.",
-    canReceive: (p) => p.role === UserRole.Instructor,
   },
   {
     workflow: NotificationWorkflow.RefundRequestRaised,
     label: "Refund Request raised",
     description: "A Student asks for a refund. Covers the email too.",
-    canReceive: (p) => p.role === UserRole.Admin,
   },
   {
     workflow: NotificationWorkflow.NewPurchase,
     label: "New purchase",
     description: "Someone buys one of your courses.",
-    canReceive: (p) => p.role === UserRole.Instructor,
   },
   {
     workflow: NotificationWorkflow.SeatClaimed,
     label: "Seat claimed",
     description: "A Student claims a Seat on one of your Team Licences.",
-    canReceive: (p) => p.isTeamAdmin,
   },
   {
-    // Platform Admins never get New lessons, even when enrolled.
     workflow: NotificationWorkflow.NewLessons,
     label: "New lessons",
     description: "Lessons are added to a course you're enrolled on.",
-    canReceive: (p) => p.role !== UserRole.Admin && isLearner(p),
   },
 ];
 
@@ -90,28 +60,10 @@ export function notificationSwitchesFor(
   db: Db,
   userId: number
 ): NotificationWorkflow[] {
-  const user = db.select().from(users).where(eq(users.id, userId)).get();
-  if (!user) return [];
-  const recipient: Recipient = {
-    role: user.role,
-    isTeamAdmin: !!db
-      .select({ id: teamMembers.id })
-      .from(teamMembers)
-      .where(
-        and(
-          eq(teamMembers.userId, userId),
-          eq(teamMembers.role, TeamMemberRole.Admin)
-        )
-      )
-      .get(),
-    isEnrolled: !!db
-      .select({ id: enrollments.id })
-      .from(enrollments)
-      .where(eq(enrollments.userId, userId))
-      .get(),
-  };
-  return SWITCHES.filter((s) => s.canReceive(recipient)).map(
-    (s) => s.workflow
+  const facts = recipientFacts(db, userId);
+  if (!facts) return [];
+  return SWITCHES.map((s) => s.workflow).filter((workflow) =>
+    canReceive(facts, workflow)
   );
 }
 
