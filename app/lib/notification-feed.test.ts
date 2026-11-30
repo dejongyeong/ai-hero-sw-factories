@@ -8,6 +8,8 @@ import {
   feedFilterOptions,
   feedFilterKey,
   notificationsHref,
+  filterFromSearch,
+  historyPage,
 } from "./notification-feed";
 
 // Local times, so the day boundaries are the person's own days.
@@ -83,6 +85,41 @@ describe("popoverPage", () => {
     expect(
       popoverPage(feed(50), { total: 50, hasMore: false }).capNote
     ).toBeNull();
+  });
+});
+
+describe("historyPage", () => {
+  const feed = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({ id: `n${index}` }));
+
+  it("loads 25 at a time while more exist, and says how many are showing", () => {
+    expect(historyPage(feed(25), { total: 130, hasMore: true })).toEqual({
+      visible: feed(25),
+      nextPageSize: 25,
+      showing: "Showing 25 of 130",
+    });
+  });
+
+  it("has no cap: it keeps loading past 50 to the whole history", () => {
+    const page = historyPage(feed(125), { total: 130, hasMore: true });
+    expect(page.visible).toHaveLength(125);
+    expect(page.nextPageSize).toBe(25);
+    expect(page.showing).toBe("Showing 125 of 130");
+  });
+
+  it("stops loading once everything is loaded", () => {
+    expect(historyPage(feed(130), { total: 130, hasMore: false })).toEqual({
+      visible: feed(130),
+      nextPageSize: null,
+      showing: "Showing 130 of 130",
+    });
+  });
+
+  it("never says more are showing than exist", () => {
+    // Knock's total can lag a row that has just arrived.
+    expect(historyPage(feed(12), { total: 10, hasMore: false }).showing).toBe(
+      "Showing 12 of 12"
+    );
   });
 });
 
@@ -211,6 +248,47 @@ describe("notificationsHref", () => {
     );
   });
 });
+describe("filterFromSearch", () => {
+  const chips = ["Discussions", "Refunds"] as const;
+
+  it("opens on the filter the popover carried over", () => {
+    expect(
+      filterFromSearch("?category=discussions&unread=1", [...chips])
+    ).toEqual({ category: "Discussions", unreadOnly: true });
+    expect(filterFromSearch("?unread=1", [...chips])).toEqual({
+      category: null,
+      unreadOnly: true,
+    });
+  });
+
+  it("opens on All with no filter in the URL", () => {
+    expect(filterFromSearch("", [...chips])).toEqual({
+      category: null,
+      unreadOnly: false,
+    });
+  });
+
+  it("falls back to All for a category the person has no chip for", () => {
+    expect(filterFromSearch("?category=team", [...chips])).toEqual({
+      category: null,
+      unreadOnly: false,
+    });
+    expect(filterFromSearch("?category=nonsense&unread=1", [...chips])).toEqual(
+      { category: null, unreadOnly: true }
+    );
+  });
+
+  it("round-trips every filter the popover links with", () => {
+    for (const filter of [
+      { category: "Refunds" as const, unreadOnly: false },
+      { category: "Discussions" as const, unreadOnly: true },
+    ]) {
+      const search = notificationsHref(filter).replace("/notifications", "");
+      expect(filterFromSearch(search, [...chips])).toEqual(filter);
+    }
+  });
+});
+
 describe("showsKnockBranding", () => {
   const required = { features: { branding_required: true } };
   const notRequired = { features: { branding_required: false } };
