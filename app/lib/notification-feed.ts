@@ -188,6 +188,18 @@ export function feedFilterOptions(filter: FeedFilter): {
   };
 }
 
+/**
+ * How many Notifications match the filter, for "Showing X of N". Knock's
+ * `total_count` honours `workflow_categories` but ignores `status: "unread"`,
+ * so with Unread on the count is its `unread_count`, which honours both.
+ */
+export function filterTotal(
+  metadata: { total_count: number; unread_count: number },
+  filter: FeedFilter
+): number {
+  return filter.unreadOnly ? metadata.unread_count : metadata.total_count;
+}
+
 /** A key per filter, so each gets its own feed store. */
 export function feedFilterKey(filter: FeedFilter): string {
   return `${filter.category ?? "all"}:${filter.unreadOnly ? "unread" : "any"}`;

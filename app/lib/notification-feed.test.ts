@@ -10,6 +10,7 @@ import {
   notificationsHref,
   filterFromSearch,
   historyPage,
+  filterTotal,
 } from "./notification-feed";
 
 // Local times, so the day boundaries are the person's own days.
@@ -191,6 +192,51 @@ describe("openingFilter", () => {
 
   it("opens on All when nothing is unread", () => {
     expect(openingFilter(0)).toEqual({ category: null, unreadOnly: false });
+  });
+});
+
+describe("filterTotal", () => {
+  // Knock's total_count honours workflow_categories but not status=unread:
+  // unread Discussions came back with no entries and a total_count of 6.
+  it("counts every Notification in the filter when Unread is off", () => {
+    expect(
+      filterTotal(
+        { total_count: 106, unread_count: 4 },
+        { category: null, unreadOnly: false }
+      )
+    ).toBe(106);
+  });
+
+  it("counts only the unread ones when Unread is on", () => {
+    expect(
+      filterTotal(
+        { total_count: 6, unread_count: 3 },
+        { category: "Discussions", unreadOnly: true }
+      )
+    ).toBe(3);
+  });
+
+  it("gives \"Showing 3 of 3\", not \"of 6\", for an Unread view fully loaded", () => {
+    const total = filterTotal(
+      { total_count: 6, unread_count: 3 },
+      { category: "Discussions", unreadOnly: true }
+    );
+    expect(historyPage(3, { total, hasMore: false }).showing).toBe(
+      "Showing 3 of 3"
+    );
+  });
+
+  it("caps the popover's note at the unread count when Unread is on", () => {
+    const total = filterTotal(
+      { total_count: 120, unread_count: 70 },
+      { category: null, unreadOnly: true }
+    );
+    expect(
+      popoverPage(Array.from({ length: 50 }, (_, i) => i), {
+        total,
+        hasMore: true,
+      }).capNote
+    ).toBe("Showing the latest 50 of 70");
   });
 });
 
