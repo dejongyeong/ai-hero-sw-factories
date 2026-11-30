@@ -10,7 +10,7 @@ import {
   teamMembers,
   users,
 } from "~/db/schema";
-import type { FeedCategory } from "~/lib/notifications";
+import { FEED_CATEGORIES, type FeedCategory } from "~/lib/notifications";
 
 // ─── Notification Feed: which filter chips a person sees ───
 // A chip for every category the person can receive, worked out from their
@@ -98,15 +98,6 @@ export function feedFilters(db: Db, userId: number): FeedCategory[] {
   };
   return FEED_CATEGORIES.filter((category) => chips[category]);
 }
-
-/** Every Feed category, in the order its chip appears. */
-const FEED_CATEGORIES: FeedCategory[] = [
-  "Discussions",
-  "Refunds",
-  "Team",
-  "Enrollments",
-  "Lessons",
-];
 
 function exists(row: unknown) {
   return row !== undefined;
