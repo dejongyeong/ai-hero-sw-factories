@@ -28,10 +28,18 @@ import {
   saveNotificationPreferences,
 } from "~/lib/notification-preferences.server";
 
-const settingsSchema = z.object({
-  name: z.string().trim().min(1, "Name cannot be empty."),
-  bio: z.string().trim().optional(),
-});
+const settingsSchema = z.discriminatedUnion("intent", [
+  z.object({
+    intent: z.literal("profile"),
+    name: z.string().trim().min(1, "Name cannot be empty."),
+    bio: z.string().trim().optional(),
+  }),
+  z.object({
+    intent: z.literal("notifications"),
+    // The workflows of the switches left on; anything else is ignored.
+    workflow: z.array(z.string()),
+  }),
+]);
 
 export function meta() {
   return [
@@ -114,24 +122,26 @@ export async function action({ request }: Route.ActionArgs) {
   }
 
   const formData = await request.formData();
-
-  if (formData.get("intent") === "notifications") {
-    const ticked = formData
-      .getAll("workflow")
-      .filter((value): value is string => typeof value === "string");
-    const saved = await saveNotificationPreferences(db, currentUser.id, ticked);
-    return saved
-      ? { notificationsSaved: true }
-      : data(
-          { notificationsError: "Could not save your Notification settings." },
-          { status: 502 }
-        );
-  }
-
-  const parsed = parseFormData(formData, settingsSchema);
+  const parsed = parseFormData(formData, settingsSchema, {
+    multiValued: ["workflow"],
+  });
 
   if (!parsed.success) {
     return data({ errors: parsed.errors }, { status: 400 });
+  }
+
+  if (parsed.data.intent === "notifications") {
+    const saved = await saveNotificationPreferences(
+      db,
+      currentUser.id,
+      parsed.data.workflow
+    );
+    if (!saved) {
+      throw data("Could not save your Notification settings.", {
+        status: 502,
+      });
+    }
+    return { notificationsSaved: true };
   }
 
   const { name, bio } = parsed.data;
@@ -166,8 +176,6 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
     if (notificationsFetcher.state !== "idle" || !result) return;
     if ("notificationsSaved" in result) {
       toast.success("Notification settings saved.");
-    } else if ("notificationsError" in result) {
-      toast.error(result.notificationsError);
     }
   }, [notificationsFetcher.state, notificationsFetcher.data]);
 
@@ -195,6 +203,7 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
         </CardHeader>
         <CardContent>
           <fetcher.Form method="post" className="space-y-4">
+            <input type="hidden" name="intent" value="profile" />
             <div className="space-y-2">
               <Label htmlFor="name">Name</Label>
               <Input
