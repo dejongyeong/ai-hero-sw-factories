@@ -5,7 +5,6 @@ import { createTestDb } from "~/test/setup";
 import type { NotificationWorkflow } from "./notifications";
 import {
   loadNotificationPreferences,
-  notificationSwitchesFor,
   saveNotificationPreferences,
   knockPreferenceStore,
   type KnockUsersApi,
@@ -28,73 +27,6 @@ function person(name: string, role: UserRole) {
     .returning()
     .get();
 }
-
-describe("notificationSwitchesFor", () => {
-  it("shows a Student Comment reply and New lessons", () => {
-    const student = person("Liam", UserRole.Student);
-
-    expect(notificationSwitchesFor(db, student.id)).toEqual([
-      "comment-reply",
-      "new-lessons",
-    ]);
-  });
-
-  it("shows an Instructor Comment reply, New question and New Purchase", () => {
-    const instructor = person("Ada", UserRole.Instructor);
-
-    expect(notificationSwitchesFor(db, instructor.id)).toEqual([
-      "comment-reply",
-      "new-question",
-      "new-purchase",
-    ]);
-  });
-
-  it("shows a Platform Admin Comment reply and Refund Request raised", () => {
-    const admin = person("Grace", UserRole.Admin);
-
-    expect(notificationSwitchesFor(db, admin.id)).toEqual([
-      "comment-reply",
-      "refund-request-raised",
-    ]);
-  });
-
-  it("shows a Team Admin who isn't enrolled only Seat claimed", () => {
-    const teamAdmin = person("Mia", UserRole.Student);
-    makeTeamAdmin(teamAdmin.id);
-
-    expect(notificationSwitchesFor(db, teamAdmin.id)).toEqual([
-      "seat-claimed",
-    ]);
-  });
-
-  it("shows a Team Admin enrolled themselves the Student switches too", () => {
-    const teamAdmin = person("Mia", UserRole.Student);
-    makeTeamAdmin(teamAdmin.id);
-    enrol(teamAdmin.id);
-
-    expect(notificationSwitchesFor(db, teamAdmin.id)).toEqual([
-      "comment-reply",
-      "seat-claimed",
-      "new-lessons",
-    ]);
-  });
-
-  it("shows an Instructor enrolled on another course New lessons too", () => {
-    const instructor = person("Ada", UserRole.Instructor);
-    enrol(instructor.id);
-
-    expect(notificationSwitchesFor(db, instructor.id)).toEqual([
-      "comment-reply",
-      "new-question",
-      "new-purchase",
-      "new-lessons",
-    ]);
-  });
-
-  it("shows nothing for someone who doesn't exist", () => {
-    expect(notificationSwitchesFor(db, 999)).toEqual([]);
-  });
-});
 
 /** A preference store over a map of Knock user id to workflow preferences. */
 function memoryStore(initial: Record<string, WorkflowPreferences> = {}) {
@@ -130,6 +62,7 @@ function enabledByWorkflow(
 describe("loadNotificationPreferences", () => {
   it("starts every switch on, New Purchase included", async () => {
     const instructor = person("Ada", UserRole.Instructor);
+    ownCourse(instructor.id);
 
     const switches = await loadNotificationPreferences(
       db,
@@ -146,6 +79,7 @@ describe("loadNotificationPreferences", () => {
 
   it("shows a switch the person turned off as off", async () => {
     const student = person("Liam", UserRole.Student);
+    enrol(student.id);
     const { store } = memoryStore({
       [`cadence-${student.id}`]: { "new-lessons": false },
     });
@@ -160,6 +94,7 @@ describe("loadNotificationPreferences", () => {
 
   it("shows every switch at its default when the store fails", async () => {
     const student = person("Liam", UserRole.Student);
+    enrol(student.id);
 
     const switches = await loadNotificationPreferences(
       db,
@@ -177,6 +112,7 @@ describe("loadNotificationPreferences", () => {
 describe("saveNotificationPreferences", () => {
   it("merges every switch the person sees, on if ticked and off if not", async () => {
     const student = person("Liam", UserRole.Student);
+    enrol(student.id);
     const { store, merges } = memoryStore();
 
     const saved = await saveNotificationPreferences(
@@ -197,6 +133,7 @@ describe("saveNotificationPreferences", () => {
 
   it("ignores switches the person can't receive", async () => {
     const student = person("Liam", UserRole.Student);
+    enrol(student.id);
     const { store, merges } = memoryStore();
 
     await saveNotificationPreferences(
@@ -214,6 +151,7 @@ describe("saveNotificationPreferences", () => {
 
   it("turning a switch back on is read back as on", async () => {
     const instructor = person("Ada", UserRole.Instructor);
+    ownCourse(instructor.id);
     const { store } = memoryStore();
 
     await saveNotificationPreferences(db, instructor.id, [], store);
@@ -237,6 +175,7 @@ describe("saveNotificationPreferences", () => {
 
   it("reports failure instead of throwing when the store fails", async () => {
     const student = person("Liam", UserRole.Student);
+    enrol(student.id);
 
     await expect(
       saveNotificationPreferences(db, student.id, [], failingStore)
@@ -307,38 +246,32 @@ describe("knockPreferenceStore", () => {
   });
 });
 
-function makeTeamAdmin(userId: number) {
-  const team = db.insert(schema.teams).values({}).returning().get();
-  db.insert(schema.teamMembers)
-    .values({
-      teamId: team.id,
-      userId,
-      role: schema.TeamMemberRole.Admin,
-    })
-    .run();
-}
-
-/** Enrols the person on a Published course someone else teaches. */
-function enrol(userId: number) {
-  const owner = person(`Owner${userId}`, UserRole.Instructor);
+/** A Published course the given Instructor owns. */
+function ownCourse(instructorId: number) {
   const category = db
     .insert(schema.categories)
-    .values({ name: `Cat${userId}`, slug: `cat-${userId}` })
+    .values({ name: `Cat${instructorId}`, slug: `cat-${instructorId}` })
     .returning()
     .get();
-  const course = db
+  return db
     .insert(schema.courses)
     .values({
       title: "Introduction to TypeScript",
-      slug: `intro-ts-${userId}`,
+      slug: `intro-ts-${instructorId}`,
       description: "Types",
       salesCopy: "Learn types.",
-      instructorId: owner.id,
+      instructorId,
       categoryId: category.id,
       status: schema.CourseStatus.Published,
     })
     .returning()
     .get();
+}
+
+/** Enrols the person on a Published course someone else teaches. */
+function enrol(userId: number) {
+  const owner = person(`Owner${userId}`, UserRole.Instructor);
+  const course = ownCourse(owner.id);
   db.insert(schema.enrollments)
     .values({ userId, courseId: course.id })
     .run();

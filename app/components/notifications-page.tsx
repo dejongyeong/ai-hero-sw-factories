@@ -148,14 +148,14 @@ function FilteredHistory({
 }) {
   const feed = useFilteredFeed(rootClient, filter);
   const navigate = useNavigate();
-  const page = historyPage(feed.shown, {
+  const page = historyPage(feed.shown.length, {
     total: feed.total,
     hasMore: feed.hasMore,
   });
   const sentinelRef = useLoadOnScroll({
     nextPageSize: page.nextPageSize,
     canFetch: feed.canFetch && feed.body.kind === "rows",
-    loadedCount: page.visible.length,
+    loadedCount: feed.shown.length,
     onLoadMore: feed.loadMore,
   });
 
@@ -175,7 +175,7 @@ function FilteredHistory({
         renderRows={() => (
           <>
             <FeedGroups
-              items={page.visible}
+              items={feed.shown}
               describe={feed.describe}
               onOpen={open}
               onMarkRead={feed.markRead}

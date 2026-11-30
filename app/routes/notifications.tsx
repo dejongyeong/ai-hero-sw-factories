@@ -9,7 +9,7 @@ import type { Route } from "./+types/notifications";
 import type { loader as appLayoutLoader } from "./layout.app";
 import { NotificationsPage } from "~/components/notifications-page";
 import { db } from "~/db";
-import { feedFilters } from "~/lib/feed-filters.server";
+import { feedFilters } from "~/lib/notification-audience.server";
 import { filterFromSearch } from "~/lib/notification-feed";
 import { getCurrentUserId } from "~/lib/session";
 
