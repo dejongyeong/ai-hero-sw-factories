@@ -100,6 +100,16 @@ export type KnockUsersApi = {
   ): Promise<unknown>;
 };
 
+/** Whether Knock answered 404, as its API errors carry the HTTP status. */
+function isNotFound(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    error.status === 404
+  );
+}
+
 function isWorkflow(key: string): key is NotificationWorkflow {
   return SWITCHES.some((s) => s.workflow === key);
 }
@@ -122,7 +132,7 @@ export function knockPreferenceStore(knock: {
         set = await knock.users.getPreferences(knockUserId, PREFERENCE_SET);
       } catch (error) {
         // Someone Knock hasn't met yet has every switch at its default.
-        if ((error as { status?: unknown }).status === 404) return {};
+        if (isNotFound(error)) return {};
         throw error;
       }
       const workflows: WorkflowPreferences = {};
