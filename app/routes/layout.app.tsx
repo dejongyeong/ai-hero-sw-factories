@@ -8,6 +8,7 @@ import {
   NotificationFeedProvider,
 } from "~/components/notification-bell";
 import { knockFeedSession } from "~/lib/knock.server";
+import { feedFilters } from "~/lib/feed-filters.server";
 import { getCurrentUserId, getDevCountry } from "~/lib/session";
 import { getCountryTierInfo, COUNTRIES } from "~/lib/ppp";
 import { eq, and, or, sql, desc } from "drizzle-orm";
@@ -223,6 +224,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     countries: COUNTRIES,
     isTeamAdmin: currentUserId ? isTeamAdmin(currentUserId) : false,
     knockFeed: currentUser ? await knockFeedSession(currentUser.id) : null,
+    notificationFilters: currentUser ? feedFilters(db, currentUser.id) : [],
   };
 }
 
@@ -236,6 +238,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
     countries,
     isTeamAdmin: userIsTeamAdmin,
     knockFeed,
+    notificationFilters,
   } = loaderData;
 
   return (
@@ -246,6 +249,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
           recentCourses={recentCourses}
           isTeamAdmin={userIsTeamAdmin}
           notificationsLive={knockFeed !== null}
+          notificationFilters={notificationFilters}
         />
         <main className="flex-1 overflow-y-auto">
           <Outlet />

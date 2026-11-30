@@ -1,7 +1,10 @@
 // ─── Notification Feed: the popover's decisions ───
 // The pure rules behind the bell's popover, kept out of the component so they
 // can be tested: how rows are grouped by day, how far the popover pages, which
-// state its body shows, and when the "Powered by Knock" footer appears.
+// state its body shows, when the "Powered by Knock" footer appears, and how a
+// filter is asked of Knock.
+
+import { knockWorkflowCategory, type FeedCategory } from "~/lib/notifications";
 
 export type DayLabel = "Today" | "Yesterday" | "Earlier";
 
@@ -92,10 +95,13 @@ export function feedBody({
   load,
   count,
   unreadOnly,
+  category = null,
 }: {
   load: FeedLoad;
   count: number;
   unreadOnly: boolean;
+  /** The category chip that's on, or null for All. */
+  category?: FeedCategory | null;
 }): FeedBody {
   if (count > 0) return { kind: "rows" };
   if (load === "pending") return { kind: "loading" };
@@ -106,18 +112,71 @@ export function feedBody({
       detail: "Try again in a moment.",
     };
   }
-  return unreadOnly
-    ? {
-        kind: "empty",
-        title: "You're all caught up",
-        detail: "Nothing unread here.",
-      }
-    : {
-        kind: "empty",
-        title: "No Notifications yet",
-        detail:
-          "When something concerns you, such as a reply or a refund update, it'll show up here.",
-      };
+  if (unreadOnly) {
+    return {
+      kind: "empty",
+      title: "You're all caught up",
+      detail: "Nothing unread here.",
+    };
+  }
+  if (category) {
+    return {
+      kind: "empty",
+      title: `No ${category} Notifications`,
+      detail: `Notifications about ${category} will show up here.`,
+    };
+  }
+  return {
+    kind: "empty",
+    title: "No Notifications yet",
+    detail:
+      "When something concerns you, such as a reply or a refund update, it'll show up here.",
+  };
+}
+
+// ─── Filters ───
+// A category chip (or All) and the Unread toggle, combined. Knock does the
+// filtering, by workflow category and status, so a filter also finds older
+// Notifications that haven't loaded yet.
+
+export type FeedFilter = {
+  /** The category chip that's on, or null for All. */
+  category: FeedCategory | null;
+  unreadOnly: boolean;
+};
+
+/** The popover opens on Unread whenever anything is unread, else on All. */
+export function openingFilter(unreadCount: number): FeedFilter {
+  return { category: null, unreadOnly: unreadCount > 0 };
+}
+
+/** The Knock feed options that fetch a filter's Notifications. */
+export function feedFilterOptions(filter: FeedFilter): {
+  status: "unread" | "all";
+  workflow_categories?: string[];
+} {
+  return {
+    status: filter.unreadOnly ? "unread" : "all",
+    ...(filter.category && {
+      workflow_categories: [knockWorkflowCategory(filter.category)],
+    }),
+  };
+}
+
+/** A key per filter, so each gets its own feed store. */
+export function feedFilterKey(filter: FeedFilter): string {
+  return `${filter.category ?? "all"}:${filter.unreadOnly ? "unread" : "any"}`;
+}
+
+/** The Notifications page, carrying the filter that's on. */
+export function notificationsHref(filter: FeedFilter): string {
+  const params = new URLSearchParams();
+  if (filter.category) {
+    params.set("category", knockWorkflowCategory(filter.category));
+  }
+  if (filter.unreadOnly) params.set("unread", "1");
+  const query = params.toString();
+  return query ? `/notifications?${query}` : "/notifications";
 }
 
 /** Where the "Powered by Knock" footer links, as Knock asks. */

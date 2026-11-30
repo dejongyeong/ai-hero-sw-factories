@@ -44,6 +44,23 @@ export type SentencePart = { text: string; bold: boolean };
 export type FeedCategory =
   "Discussions" | "Refunds" | "Enrollments" | "Team" | "Lessons";
 
+/** Every Feed category, in the order its filter chip appears after "All". */
+export const FEED_CATEGORIES: readonly FeedCategory[] = [
+  "Discussions",
+  "Refunds",
+  "Team",
+  "Enrollments",
+  "Lessons",
+];
+
+/**
+ * The Knock workflow category each Feed category's workflows are filed under,
+ * as the Knock setup scripts create them. The filter chips filter by it.
+ */
+export function knockWorkflowCategory(category: FeedCategory): string {
+  return category.toLowerCase();
+}
+
 export type DescribedNotification = {
   sentence: SentencePart[];
   href: string;

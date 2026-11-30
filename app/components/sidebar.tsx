@@ -21,6 +21,7 @@ import {
   ReceiptText,
 } from "lucide-react";
 import { NotificationBell } from "~/components/notification-bell";
+import type { FeedCategory } from "~/lib/notifications";
 
 interface CurrentUser {
   id: number;
@@ -45,6 +46,8 @@ interface SidebarProps {
   isTeamAdmin?: boolean;
   /** True when the person's Knock Feed is connected; otherwise the bell shows an empty Feed. */
   notificationsLive?: boolean;
+  /** The Feed category chips the person sees, after "All". */
+  notificationFilters?: FeedCategory[];
 }
 
 interface NavItem {
@@ -122,6 +125,7 @@ export function Sidebar({
   recentCourses = [],
   isTeamAdmin = false,
   notificationsLive = false,
+  notificationFilters = [],
 }: SidebarProps) {
   const currentUserRole = currentUser?.role ?? null;
   const [isDark, setIsDark] = useState(false);
@@ -147,7 +151,10 @@ export function Sidebar({
         </NavLink>
         {currentUser && (
           <div className="ml-auto">
-            <NotificationBell live={notificationsLive} />
+            <NotificationBell
+              live={notificationsLive}
+              filters={notificationFilters}
+            />
           </div>
         )}
       </div>

@@ -4,6 +4,10 @@ import {
   groupByDay,
   popoverPage,
   showsKnockBranding,
+  openingFilter,
+  feedFilterOptions,
+  feedFilterKey,
+  notificationsHref,
 } from "./notification-feed";
 
 // Local times, so the day boundaries are the person's own days.
@@ -125,8 +129,88 @@ describe("feedBody", () => {
       detail: "Nothing unread here.",
     });
   });
+
+  it("says a category filter with nothing in it has no Notifications of that category", () => {
+    expect(
+      feedBody({
+        load: "loaded",
+        count: 0,
+        unreadOnly: false,
+        category: "Discussions",
+      })
+    ).toEqual({
+      kind: "empty",
+      title: "No Discussions Notifications",
+      detail: "Notifications about Discussions will show up here.",
+    });
+  });
+
+  it("says you're all caught up when Unread with a category finds nothing", () => {
+    expect(
+      feedBody({ load: "loaded", count: 0, unreadOnly: true, category: "Team" })
+    ).toMatchObject({ kind: "empty", title: "You're all caught up" });
+  });
 });
 
+describe("openingFilter", () => {
+  it("opens on Unread across all categories when anything is unread", () => {
+    expect(openingFilter(3)).toEqual({ category: null, unreadOnly: true });
+  });
+
+  it("opens on All when nothing is unread", () => {
+    expect(openingFilter(0)).toEqual({ category: null, unreadOnly: false });
+  });
+});
+
+describe("feedFilterOptions", () => {
+  it("asks Knock for everything with no filter on", () => {
+    expect(feedFilterOptions({ category: null, unreadOnly: false })).toEqual({
+      status: "all",
+    });
+  });
+
+  it("asks Knock to filter by workflow category, so older matches are found too", () => {
+    expect(
+      feedFilterOptions({ category: "Enrollments", unreadOnly: false })
+    ).toEqual({ status: "all", workflow_categories: ["enrollments"] });
+  });
+
+  it("combines Unread with a category", () => {
+    expect(feedFilterOptions({ category: "Refunds", unreadOnly: true })).toEqual(
+      { status: "unread", workflow_categories: ["refunds"] }
+    );
+  });
+});
+
+describe("feedFilterKey", () => {
+  it("is different for every filter, so each gets its own feed store", () => {
+    const keys = [
+      feedFilterKey({ category: null, unreadOnly: false }),
+      feedFilterKey({ category: null, unreadOnly: true }),
+      feedFilterKey({ category: "Lessons", unreadOnly: false }),
+      feedFilterKey({ category: "Lessons", unreadOnly: true }),
+      feedFilterKey({ category: "Team", unreadOnly: false }),
+    ];
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe("notificationsHref", () => {
+  it("links to the Notifications page with no filter on", () => {
+    expect(notificationsHref({ category: null, unreadOnly: false })).toBe(
+      "/notifications"
+    );
+  });
+
+  it("carries the current category and Unread toggle", () => {
+    expect(notificationsHref({ category: "Discussions", unreadOnly: true })).toBe(
+      "/notifications?category=discussions&unread=1"
+    );
+    expect(notificationsHref({ category: null, unreadOnly: true })).toBe(
+      "/notifications?unread=1"
+    );
+  });
+});
 describe("showsKnockBranding", () => {
   const required = { features: { branding_required: true } };
   const notRequired = { features: { branding_required: false } };
