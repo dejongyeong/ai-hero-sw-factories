@@ -89,27 +89,22 @@ describe("popoverPage", () => {
 });
 
 describe("historyPage", () => {
-  const feed = (count: number) =>
-    Array.from({ length: count }, (_, index) => ({ id: `n${index}` }));
-
   it("loads 25 at a time while more exist, and says how many are showing", () => {
-    expect(historyPage(feed(25), { total: 130, hasMore: true })).toEqual({
-      visible: feed(25),
+    expect(historyPage(25, { total: 130, hasMore: true })).toEqual({
       nextPageSize: 25,
       showing: "Showing 25 of 130",
     });
   });
 
   it("has no cap: it keeps loading past 50 to the whole history", () => {
-    const page = historyPage(feed(125), { total: 130, hasMore: true });
-    expect(page.visible).toHaveLength(125);
-    expect(page.nextPageSize).toBe(25);
-    expect(page.showing).toBe("Showing 125 of 130");
+    expect(historyPage(125, { total: 130, hasMore: true })).toEqual({
+      nextPageSize: 25,
+      showing: "Showing 125 of 130",
+    });
   });
 
   it("stops loading once everything is loaded", () => {
-    expect(historyPage(feed(130), { total: 130, hasMore: false })).toEqual({
-      visible: feed(130),
+    expect(historyPage(130, { total: 130, hasMore: false })).toEqual({
       nextPageSize: null,
       showing: "Showing 130 of 130",
     });
@@ -117,7 +112,7 @@ describe("historyPage", () => {
 
   it("never says more are showing than exist", () => {
     // Knock's total can lag a row that has just arrived.
-    expect(historyPage(feed(12), { total: 10, hasMore: false }).showing).toBe(
+    expect(historyPage(12, { total: 10, hasMore: false }).showing).toBe(
       "Showing 12 of 12"
     );
   });
@@ -248,6 +243,7 @@ describe("notificationsHref", () => {
     );
   });
 });
+
 describe("filterFromSearch", () => {
   const chips = ["Discussions", "Refunds"] as const;
 
@@ -276,6 +272,13 @@ describe("filterFromSearch", () => {
     expect(filterFromSearch("?category=nonsense&unread=1", [...chips])).toEqual(
       { category: null, unreadOnly: true }
     );
+  });
+
+  it("reads Unread as on only when it is 1", () => {
+    expect(filterFromSearch("?unread=yes", [...chips])).toEqual({
+      category: null,
+      unreadOnly: false,
+    });
   });
 
   it("round-trips every filter the popover links with", () => {

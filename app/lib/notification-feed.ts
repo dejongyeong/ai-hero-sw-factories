@@ -4,6 +4,7 @@
 // state its body shows, when the "Powered by Knock" footer appears, and how a
 // filter is asked of Knock.
 
+import { z } from "zod";
 import { knockWorkflowCategory, type FeedCategory } from "~/lib/notifications";
 
 export type DayLabel = "Today" | "Yesterday" | "Earlier";
@@ -80,9 +81,7 @@ export function popoverPage<T>(
 /** The Notifications page loads this many at a time; it has no cap. */
 export const HISTORY_PAGE_SIZE = 25;
 
-export type HistoryPage<T> = {
-  /** Every row loaded so far. */
-  visible: T[];
+export type HistoryPage = {
   /** How many to ask for next, by scrolling or Load more, or null to stop. */
   nextPageSize: number | null;
   /** "Showing X of N". */
@@ -93,14 +92,13 @@ export type HistoryPage<T> = {
  * Decides what the Notifications page shows of the loaded Feed: everything
  * loaded, HISTORY_PAGE_SIZE more at a time until the whole history is in.
  */
-export function historyPage<T>(
-  loaded: T[],
+export function historyPage(
+  loadedCount: number,
   { total, hasMore }: { total: number; hasMore: boolean }
-): HistoryPage<T> {
+): HistoryPage {
   return {
-    visible: loaded,
     nextPageSize: hasMore ? HISTORY_PAGE_SIZE : null,
-    showing: `Showing ${loaded.length} of ${Math.max(total, loaded.length)}`,
+    showing: `Showing ${loadedCount} of ${Math.max(total, loadedCount)}`,
   };
 }
 
@@ -206,6 +204,12 @@ export function notificationsHref(filter: FeedFilter): string {
   return query ? `/notifications?${query}` : "/notifications";
 }
 
+/** The Notifications page's search params; anything unreadable is left out. */
+const feedSearchSchema = z.object({
+  category: z.string().optional(),
+  unread: z.literal("1").optional().catch(undefined),
+});
+
 /**
  * The filter the Notifications page opens on, read back from the URL that
  * notificationsHref built. A category the person has no chip for opens on All.
@@ -214,12 +218,13 @@ export function filterFromSearch(
   search: string | URLSearchParams,
   chips: FeedCategory[]
 ): FeedFilter {
-  const params = new URLSearchParams(search);
-  const wanted = params.get("category");
+  const { category, unread } = feedSearchSchema.parse(
+    Object.fromEntries(new URLSearchParams(search))
+  );
   return {
     category:
-      chips.find((chip) => knockWorkflowCategory(chip) === wanted) ?? null,
-    unreadOnly: params.get("unread") === "1",
+      chips.find((chip) => knockWorkflowCategory(chip) === category) ?? null,
+    unreadOnly: unread === "1",
   };
 }
 
