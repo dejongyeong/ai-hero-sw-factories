@@ -77,6 +77,33 @@ export function popoverPage<T>(
   };
 }
 
+/** The Notifications page loads this many at a time; it has no cap. */
+export const HISTORY_PAGE_SIZE = 25;
+
+export type HistoryPage<T> = {
+  /** Every row loaded so far. */
+  visible: T[];
+  /** How many to ask for next, by scrolling or Load more, or null to stop. */
+  nextPageSize: number | null;
+  /** "Showing X of N". */
+  showing: string;
+};
+
+/**
+ * Decides what the Notifications page shows of the loaded Feed: everything
+ * loaded, HISTORY_PAGE_SIZE more at a time until the whole history is in.
+ */
+export function historyPage<T>(
+  loaded: T[],
+  { total, hasMore }: { total: number; hasMore: boolean }
+): HistoryPage<T> {
+  return {
+    visible: loaded,
+    nextPageSize: hasMore ? HISTORY_PAGE_SIZE : null,
+    showing: `Showing ${loaded.length} of ${Math.max(total, loaded.length)}`,
+  };
+}
+
 export type FeedBody =
   | { kind: "loading" }
   | { kind: "rows" }
@@ -177,6 +204,23 @@ export function notificationsHref(filter: FeedFilter): string {
   if (filter.unreadOnly) params.set("unread", "1");
   const query = params.toString();
   return query ? `/notifications?${query}` : "/notifications";
+}
+
+/**
+ * The filter the Notifications page opens on, read back from the URL that
+ * notificationsHref built. A category the person has no chip for opens on All.
+ */
+export function filterFromSearch(
+  search: string | URLSearchParams,
+  chips: FeedCategory[]
+): FeedFilter {
+  const params = new URLSearchParams(search);
+  const wanted = params.get("category");
+  return {
+    category:
+      chips.find((chip) => knockWorkflowCategory(chip) === wanted) ?? null,
+    unreadOnly: params.get("unread") === "1",
+  };
 }
 
 /** Where the "Powered by Knock" footer links, as Knock asks. */
