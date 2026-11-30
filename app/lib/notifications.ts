@@ -44,6 +44,23 @@ export type SentencePart = { text: string; bold: boolean };
 export type FeedCategory =
   "Discussions" | "Refunds" | "Enrollments" | "Team" | "Lessons";
 
+/** Every Feed category, in the order its filter chip appears after "All". */
+export const FEED_CATEGORIES: readonly FeedCategory[] = [
+  "Discussions",
+  "Refunds",
+  "Team",
+  "Enrollments",
+  "Lessons",
+];
+
+/**
+ * The Knock workflow category each Feed category's workflows are filed under,
+ * as the Knock setup scripts create them. The filter chips filter by it.
+ */
+export function knockWorkflowCategory(category: FeedCategory): string {
+  return category.toLowerCase();
+}
+
 export type DescribedNotification = {
   sentence: SentencePart[];
   href: string;
@@ -67,23 +84,31 @@ function batchSentence(
 }
 
 /**
- * Pairs a workflow's trigger data schema with how to describe it. `describe`
- * takes raw Feed data, because Feed data comes from Knock and is parsed, not
- * trusted; it returns null for anything it can't read. `activityCount` is how
- * many triggers a batched Feed item stands for; its data is the latest one's.
+ * Pairs a workflow's Feed category and trigger data schema with how to
+ * describe it. `describe` takes raw Feed data, because Feed data comes from
+ * Knock and is parsed, not trusted; it returns null for anything it can't
+ * read. `activityCount` is how many triggers a batched Feed item stands for;
+ * its data is the latest one's.
  */
 function workflow<S extends z.ZodTypeAny>(
+  category: FeedCategory,
   data: S,
-  describe: (data: z.infer<S>, activityCount: number) => DescribedNotification
+  describe: (
+    data: z.infer<S>,
+    activityCount: number
+  ) => Omit<DescribedNotification, "category">
 ) {
   return {
+    category,
     data,
     describe(
       raw: unknown,
       activityCount: number
     ): DescribedNotification | null {
       const parsed = data.safeParse(raw);
-      return parsed.success ? describe(parsed.data, activityCount) : null;
+      return parsed.success
+        ? { ...describe(parsed.data, activityCount), category }
+        : null;
     },
   };
 }
@@ -121,6 +146,7 @@ const refundNotificationData = z.object({
 
 const workflows = {
   [NotificationWorkflow.CommentReply]: workflow(
+    "Discussions",
     commentNotificationData,
     (data) => ({
       sentence: [
@@ -129,10 +155,10 @@ const workflows = {
         { text: data.lesson_title, bold: true },
       ],
       href: data.url,
-      category: "Discussions",
     })
   ),
   [NotificationWorkflow.NewQuestion]: workflow(
+    "Discussions",
     // `lesson_id` is the batch key.
     commentNotificationData.extend({ lesson_id: z.number().int() }),
     (data, count) => {
@@ -148,11 +174,11 @@ const workflows = {
         // A batch links to its latest Question: Knock's merged data, or the
         // latest live Question's when the Feed passes it (liveNewQuestion).
         href: data.url,
-        category: "Discussions",
       };
     }
   ),
   [NotificationWorkflow.RefundRequestRaised]: workflow(
+    "Refunds",
     refundRequestNotificationData.extend({
       actor_name: z.string(),
       // Already formatted, such as "$79.00", so a Knock template can show it.
@@ -166,10 +192,10 @@ const workflows = {
         { text: ` (${data.amount})`, bold: false },
       ],
       href: data.url,
-      category: "Refunds",
     })
   ),
   [NotificationWorkflow.RefundRequestReceived]: workflow(
+    "Refunds",
     refundRequestNotificationData,
     (data) => ({
       sentence: [
@@ -177,10 +203,10 @@ const workflows = {
         { text: data.course_title, bold: true },
       ],
       href: data.url,
-      category: "Refunds",
     })
   ),
   [NotificationWorkflow.RefundRequestApproved]: workflow(
+    "Refunds",
     refundRequestNotificationData.extend({
       // Already formatted, such as "$79.00", so a Knock template can show it.
       amount: z.string(),
@@ -192,10 +218,10 @@ const workflows = {
         { text: ` was approved — ${data.amount}`, bold: false },
       ],
       href: data.url,
-      category: "Refunds",
     })
   ),
   [NotificationWorkflow.RefundRequestDeclined]: workflow(
+    "Refunds",
     refundRequestNotificationData,
     (data) => ({
       sentence: [
@@ -204,10 +230,10 @@ const workflows = {
         { text: " was declined; you keep access", bold: false },
       ],
       href: data.url,
-      category: "Refunds",
     })
   ),
   [NotificationWorkflow.RefundIssued]: workflow(
+    "Refunds",
     refundNotificationData.extend({
       // Already formatted, such as "$79.00", so a Knock template can show it.
       amount: z.string(),
@@ -219,10 +245,10 @@ const workflows = {
         { text: " has been sent", bold: false },
       ],
       href: data.url,
-      category: "Refunds",
     })
   ),
   [NotificationWorkflow.RefundFailed]: workflow(
+    "Refunds",
     refundNotificationData,
     (data) => ({
       sentence: [
@@ -231,10 +257,10 @@ const workflows = {
         { text: "; we're on it", bold: false },
       ],
       href: data.url,
-      category: "Refunds",
     })
   ),
   [NotificationWorkflow.RefundFailedAdmin]: workflow(
+    "Refunds",
     refundNotificationData.extend({
       refund_request_id: z.number().int(),
       student_name: z.string(),
@@ -248,10 +274,10 @@ const workflows = {
         { text: " failed", bold: false },
       ],
       href: data.url,
-      category: "Refunds",
     })
   ),
   [NotificationWorkflow.NewPurchase]: workflow(
+    "Enrollments",
     z.object({
       purchase_id: z.number().int(),
       // The batch key.
@@ -279,10 +305,10 @@ const workflows = {
             ],
       // A batch links to its latest buyer, from Knock's merged data.
       href: data.url,
-      category: "Enrollments",
     })
   ),
   [NotificationWorkflow.SeatClaimed]: workflow(
+    "Team",
     z.object({
       seat_id: z.number().int(),
       actor_name: z.string(),
@@ -301,10 +327,10 @@ const workflows = {
         { text: ` (${data.claimed_seats}/${data.total_seats})`, bold: false },
       ],
       href: data.url,
-      category: "Team",
     })
   ),
   [NotificationWorkflow.NewLessons]: workflow(
+    "Lessons",
     z.object({
       lesson_id: z.number().int(),
       // The batch key.
@@ -325,7 +351,6 @@ const workflows = {
             ],
       // Always the course page, however many lessons the batch holds.
       href: data.url,
-      category: "Lessons",
     })
   ),
 } satisfies Record<NotificationWorkflow, unknown>;
@@ -334,6 +359,11 @@ const workflows = {
 export type NotificationData<W extends NotificationWorkflow> = z.infer<
   (typeof workflows)[W]["data"]
 >;
+
+/** The Feed category a workflow's Notifications are filed under. */
+export function feedCategoryOf(workflowKey: NotificationWorkflow): FeedCategory {
+  return workflows[workflowKey].category;
+}
 
 /** Whether a Feed item's workflow key is one Cadence knows. */
 export function isNotificationWorkflow(

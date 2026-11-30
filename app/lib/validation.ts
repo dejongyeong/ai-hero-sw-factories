@@ -11,12 +11,16 @@ type ParseResult<T> = ParseSuccess<T> | ParseFailure;
 /**
  * Converts FormData to a plain object, validates with a Zod schema,
  * and returns either the parsed data or a field-error map (first error per field).
+ * Fields named in `multiValued` are read as an array of every value sent,
+ * such as a group of checkboxes; any other field keeps only its last value.
  */
 export function parseFormData<T extends z.ZodType>(
   formData: FormData,
-  schema: T
+  schema: T,
+  { multiValued = [] }: { multiValued?: readonly string[] } = {}
 ): ParseResult<z.infer<T>> {
-  const raw = Object.fromEntries(formData);
+  const raw: Record<string, unknown> = Object.fromEntries(formData);
+  for (const key of multiValued) raw[key] = formData.getAll(key);
   const result = schema.safeParse(raw);
 
   if (result.success) {

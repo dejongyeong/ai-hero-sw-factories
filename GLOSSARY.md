@@ -190,3 +190,7 @@ _Avoid_: Refund complete, Refund paid
 **Refund failed**:
 The Notification sent once a Refund is a Failed Refund. The person it goes back to, the Team Admin for a Team Licence, reads "We couldn't send your refund for Introduction to TypeScript; we're on it", linking to the course. Every Platform Admin reads "Refund for Liam on Introduction to TypeScript failed", linking to its Refund Request on the admin queue, so they can fix the payment. It is always sent.
 _Avoid_: Refund error, Payment failure
+
+**Notification switch**:
+A person's one on/off choice for a Notification that can be switched off: Comment reply, New question, Refund Request raised, New purchase, Seat claimed or New lessons. It covers every channel the Notification uses, and every switch starts on. The settings page shows only the switches for Notifications the person can receive: Comment reply to anyone who can post a Comment, New question and New purchase to Instructors, Refund Request raised to Platform Admins, Seat claimed to Team Admins, and New lessons to Students, with a Team Admin counting as a Student only once enrolled. Refund outcomes are always sent, so they have no switch.
+_Avoid_: Notification setting, Subscription, Opt-out

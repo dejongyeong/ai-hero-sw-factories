@@ -33,16 +33,23 @@ import {
   newQuestionCommentIds,
   NotificationWorkflow,
   type DescribedNotification,
+  type FeedCategory,
   type KnockFeedSession,
 } from "~/lib/notifications";
 import {
   feedBody,
+  feedFilterKey,
+  feedFilterOptions,
+  filterTotal,
   groupByDay,
   KNOCK_BRANDING_URL,
+  notificationsHref,
+  openingFilter,
   POPOVER_PAGE_SIZE,
   popoverPage,
   showsKnockBranding,
   type FeedBody,
+  type FeedFilter,
   type FeedLoad,
   type PopoverPage,
 } from "~/lib/notification-feed";
@@ -54,8 +61,9 @@ import {
 
 /**
  * Connects the page to the person's Knock Feed. Without a session it renders
- * its children unchanged. The bell's count and the popover share this one
- * feed store, so marking a row read updates the count straight away.
+ * its children unchanged. This unfiltered feed store holds the bell's count;
+ * the popover's filters each get a nested store (see FilteredFeed), and
+ * marking read goes through this one so the count updates straight away.
  */
 export function NotificationFeedProvider({
   session,
@@ -83,40 +91,54 @@ export function NotificationFeedProvider({
   );
 }
 
-export function NotificationBell({ live }: { live: boolean }) {
+export function NotificationBell({
+  live,
+  filters,
+}: {
+  live: boolean;
+  /** The Feed category chips the person sees, after "All". */
+  filters: FeedCategory[];
+}) {
   return live ? (
-    <LiveBell />
+    <LiveBell filters={filters} />
   ) : (
     <BellPopover unreadCount={0}>
-      {(close) => (
-        <PopoverPanel
-          unreadCount={0}
-          onMarkAllRead={null}
-          onClose={close}
-          branding={false}
-        >
-          {/* No live Feed, so never any rows. */}
-          <FeedBodyView
-            body={feedBody({ load: "loaded", count: 0, unreadOnly: false })}
-            renderRows={() => null}
-          />
-        </PopoverPanel>
-      )}
+      {(close) => <StaticPanel filters={filters} onClose={close} />}
     </BellPopover>
   );
 }
 
-function LiveBell() {
-  const { feedClient, useFeedStore } = useKnockFeed();
-  // Unread, not unseen: the count stays until a Notification is read. It is
-  // Knock's count, so it can include an unread New question the popover hides
-  // because every Question in it is deleted (see liveNewQuestion): one whose
-  // last Question went just after the batch window closed, too late to cancel
-  // and before the message existed to archive. An accepted caveat, not fixed.
-  const unreadCount = useFeedStore((state) => state.metadata.unread_count);
+/** The popover with no live Feed: the chips work, but there are never rows. */
+function StaticPanel({
+  filters,
+  onClose,
+}: {
+  filters: FeedCategory[];
+  onClose: () => void;
+}) {
+  const [filter, setFilter] = useState<FeedFilter>(openingFilter(0));
+  return (
+    <PopoverPanel
+      unreadCount={0}
+      onMarkAllRead={null}
+      onClose={onClose}
+      branding={false}
+      filter={filter}
+      chips={
+        <FilterChips filters={filters} filter={filter} onChange={setFilter} />
+      }
+    >
+      <FeedBodyView
+        body={feedBody({ load: "loaded", count: 0, ...filter })}
+        renderRows={() => null}
+      />
+    </PopoverPanel>
+  );
+}
+
+/** Fetches a feed store's first page once, and reports how it went. */
+function useFeedLoad(feedClient: FeedClient): FeedLoad {
   const [load, setLoad] = useState<FeedLoad>("pending");
-  // Fetched once here, not on every open, so the footer doesn't pop in late.
-  const { settings } = useFeedSettings(feedClient);
 
   useEffect(() => {
     let cancelled = false;
@@ -138,32 +160,134 @@ function LiveBell() {
     };
   }, [feedClient]);
 
+  return load;
+}
+
+export type FeedClient = ReturnType<typeof useKnockFeed>["feedClient"];
+
+function LiveBell({ filters }: { filters: FeedCategory[] }) {
+  const { feedClient, useFeedStore } = useKnockFeed();
+  // Unread, not unseen: the count stays until a Notification is read. It is
+  // Knock's count, so it can include an unread New question the popover hides
+  // because every Question in it is deleted (see liveNewQuestion): one whose
+  // last Question went just after the batch window closed, too late to cancel
+  // and before the message existed to archive. An accepted caveat, not fixed.
+  // It comes from this unfiltered store, so the active filter never changes it.
+  const unreadCount = useFeedStore((state) => state.metadata.unread_count);
+  useFeedLoad(feedClient);
+  // Fetched once here, not on every open, so the footer doesn't pop in late.
+  const { settings } = useFeedSettings(feedClient);
+
   return (
     <BellPopover unreadCount={unreadCount}>
       {(close) => (
-        <LivePanel load={load} settings={settings} onClose={close} />
+        <FilteredFeed
+          rootClient={feedClient}
+          unreadCount={unreadCount}
+          filters={filters}
+          settings={settings}
+          onClose={close}
+        />
       )}
     </BellPopover>
   );
 }
 
-type FeedSettings = ReturnType<typeof useFeedSettings>["settings"];
+export type FeedSettings = ReturnType<typeof useFeedSettings>["settings"];
 
-function LivePanel({
-  load,
+/**
+ * The popover's filter, and a nested feed store for it. Each filter gets its
+ * own store, filtered on Knock's side, so changing it never touches the
+ * bell's count. Mounted on each open, so it opens on Unread whenever
+ * anything is unread.
+ */
+function FilteredFeed({
+  rootClient,
+  unreadCount,
+  filters,
   settings,
   onClose,
 }: {
-  load: FeedLoad;
+  rootClient: FeedClient;
+  unreadCount: number;
+  filters: FeedCategory[];
   settings: FeedSettings;
   onClose: () => void;
 }) {
+  const [filter, setFilter] = useState<FeedFilter>(() =>
+    openingFilter(unreadCount)
+  );
+  return (
+    <KnockFeedProvider
+      feedId={rootClient.feedId}
+      defaultFeedOptions={{
+        page_size: POPOVER_PAGE_SIZE,
+        mode: "rich",
+        ...feedFilterOptions(filter),
+      }}
+    >
+      <LivePanel
+        key={feedFilterKey(filter)}
+        rootClient={rootClient}
+        unreadCount={unreadCount}
+        filter={filter}
+        chips={
+          <FilterChips filters={filters} filter={filter} onChange={setFilter} />
+        }
+        settings={settings}
+        onClose={onClose}
+      />
+    </KnockFeedProvider>
+  );
+}
+
+/** Marks items read in a store Knock's client didn't make the change in. */
+function markReadInStore(
+  client: FeedClient,
+  items: FeedItem[] | "all",
+  { unreadOnly }: { unreadOnly: boolean }
+) {
+  const state = client.store.getState();
+  const readAt = new Date().toISOString();
+  if (items === "all") {
+    // As Knock's own markAllAsRead does: an Unread store simply empties.
+    if (unreadOnly) {
+      state.resetStore({ ...state.metadata, total_count: 0, unread_count: 0 });
+      return;
+    }
+    state.setItemAttrs(
+      state.items.map((item) => item.id),
+      { read_at: readAt }
+    );
+    state.setMetadata({ ...state.metadata, unread_count: 0 });
+    return;
+  }
+  const unread = items.filter((item) => item.read_at === null);
+  if (unread.length === 0) return;
+  state.setItemAttrs(
+    unread.map((item) => item.id),
+    { read_at: readAt }
+  );
+  state.setMetadata({
+    ...state.metadata,
+    unread_count: Math.max(0, state.metadata.unread_count - unread.length),
+  });
+}
+
+/**
+ * One filter's Feed, as the popover and the Notifications page both show it:
+ * the rows to show and their sentences, the body state, and marking read.
+ * Call it inside the filter's own KnockFeedProvider; marking read goes
+ * through rootClient, the unfiltered store, so the bell's count drops
+ * straight away.
+ */
+export function useFilteredFeed(rootClient: FeedClient, filter: FeedFilter) {
   const { feedClient, useFeedStore } = useKnockFeed();
+  const load = useFeedLoad(feedClient);
   const items = useFeedStore((state) => state.items);
   const metadata = useFeedStore((state) => state.metadata);
   const hasMore = useFeedStore((state) => Boolean(state.pageInfo.after));
   const networkStatus = useFeedStore((state) => state.networkStatus);
-  const navigate = useNavigate();
   const liveness = useLiveQuestions(items);
 
   // Each row's sentence and link. A New question is counted without its
@@ -184,47 +308,92 @@ function LivePanel({
   const [settled, setSettled] = useState(false);
   if (!settled && load !== "pending" && !checking) setSettled(true);
 
-  // The Unread filter arrives with the filter chips; until then it's off.
   const body = feedBody({
     load: !settled && load === "loaded" ? "pending" : load,
     count: settled ? shown.length : 0,
-    unreadOnly: false,
+    ...filter,
   });
 
+  // Every Notification in the channel, whatever the filter, through the
+  // unfiltered store so the bell's count clears straight away; this filter's
+  // store is updated to match.
   const markAllRead = () => {
-    feedClient
+    rootClient
       .markAllAsRead()
       .catch((error: unknown) =>
         console.error("Could not mark all Notifications read", error)
       );
+    markReadInStore(feedClient, "all", filter);
   };
 
+  // Through the unfiltered store, so the bell's count drops straight away.
   const markRead = (item: FeedItem) => {
-    feedClient
+    // Before this store's copy changes, while the item still reads as unread.
+    rootClient
       .markAsRead(item)
       .catch((error: unknown) =>
         console.error("Could not mark the Notification read", error)
       );
+    markReadInStore(feedClient, [item], filter);
   };
+
+  return {
+    body,
+    shown,
+    describe: (item: FeedItem) => rows.get(item.id) ?? null,
+    total: filterTotal(metadata, filter),
+    hasMore,
+    canFetch: networkStatus === "ready",
+    loadingMore: networkStatus === "fetchMore",
+    loadMore: (pageSize: number) => {
+      void feedClient.fetchNextPage({ page_size: pageSize });
+    },
+    markRead,
+    markAllRead,
+  };
+}
+
+function LivePanel({
+  rootClient,
+  unreadCount,
+  filter,
+  chips,
+  settings,
+  onClose,
+}: {
+  rootClient: FeedClient;
+  /** The bell's count, from the unfiltered store. */
+  unreadCount: number;
+  filter: FeedFilter;
+  chips: React.ReactNode;
+  settings: FeedSettings;
+  onClose: () => void;
+}) {
+  const feed = useFilteredFeed(rootClient, filter);
+  const navigate = useNavigate();
+  const { body, markRead } = feed;
 
   return (
     <PopoverPanel
-      unreadCount={metadata.unread_count}
-      onMarkAllRead={markAllRead}
+      unreadCount={unreadCount}
+      onMarkAllRead={feed.markAllRead}
       onClose={onClose}
       branding={showsKnockBranding(settings, body)}
+      filter={filter}
+      chips={chips}
     >
       <FeedBodyView
         body={body}
         renderRows={() => (
           <FeedRows
-            page={popoverPage(shown, { total: metadata.total_count, hasMore })}
-            describe={(item) => rows.get(item.id) ?? null}
-            canFetch={networkStatus === "ready"}
-            loadingMore={networkStatus === "fetchMore"}
-            onLoadMore={(pageSize) => {
-              void feedClient.fetchNextPage({ page_size: pageSize });
-            }}
+            page={popoverPage(feed.shown, {
+              total: feed.total,
+              hasMore: feed.hasMore,
+            })}
+            describe={feed.describe}
+            canFetch={feed.canFetch}
+            loadingMore={feed.loadingMore}
+            onLoadMore={feed.loadMore}
             onOpen={(item, href) => {
               markRead(item);
               onClose();
@@ -328,12 +497,14 @@ function describeRow(
   return describeNotification(item.source.key, counted.data, counted.count);
 }
 
-/** The popover's header and pinned footer around whatever body it shows. */
+/** The popover's header, chips and pinned footer around whatever body it shows. */
 function PopoverPanel({
   unreadCount,
   onMarkAllRead,
   onClose,
   branding,
+  filter,
+  chips,
   children,
 }: {
   unreadCount: number;
@@ -341,14 +512,68 @@ function PopoverPanel({
   onMarkAllRead: (() => void) | null;
   onClose: () => void;
   branding: boolean;
+  filter: FeedFilter;
+  chips: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <>
       <PopoverHeader unreadCount={unreadCount} onMarkAllRead={onMarkAllRead} />
+      {chips}
       {children}
-      <PopoverFooter onClose={onClose} branding={branding} />
+      <PopoverFooter onClose={onClose} branding={branding} filter={filter} />
     </>
+  );
+}
+
+/**
+ * All, then a chip per category the person can receive, then the Unread
+ * toggle, which stays pressed and combines with a category.
+ */
+export function FilterChips({
+  filters,
+  filter,
+  onChange,
+}: {
+  filters: FeedCategory[];
+  filter: FeedFilter;
+  onChange: (filter: FeedFilter) => void;
+}) {
+  const chip = (active: boolean) =>
+    cn(
+      "shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+      active
+        ? "border-primary bg-primary text-primary-foreground"
+        : "text-muted-foreground hover:bg-muted hover:text-foreground"
+    );
+  const categories: (FeedCategory | null)[] = [null, ...filters];
+
+  return (
+    <div
+      role="toolbar"
+      aria-label="Filter Notifications"
+      className="flex items-center gap-1.5 overflow-x-auto border-b px-4 py-2"
+    >
+      {categories.map((category) => (
+        <button
+          key={category ?? "all"}
+          type="button"
+          aria-pressed={filter.category === category}
+          onClick={() => onChange({ ...filter, category })}
+          className={chip(filter.category === category)}
+        >
+          {category ?? "All"}
+        </button>
+      ))}
+      <button
+        type="button"
+        aria-pressed={filter.unreadOnly}
+        onClick={() => onChange({ ...filter, unreadOnly: !filter.unreadOnly })}
+        className={cn(chip(filter.unreadOnly), "ml-auto")}
+      >
+        Unread
+      </button>
+    </div>
   );
 }
 
@@ -434,53 +659,80 @@ function PopoverHeader({
   return (
     <header className="flex items-center justify-between border-b px-4 py-3">
       <h2 className="text-base font-semibold">Notifications</h2>
-      <button
-        type="button"
-        title="Mark all as read"
-        disabled={!onMarkAllRead || unreadCount === 0}
-        onClick={() => onMarkAllRead?.()}
-        className="flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
-      >
-        <CheckCheck className="size-4" /> Mark all read
-      </button>
+      <MarkAllReadButton
+        unreadCount={unreadCount}
+        onMarkAllRead={onMarkAllRead}
+      />
     </header>
+  );
+}
+
+export function MarkAllReadButton({
+  unreadCount,
+  onMarkAllRead,
+}: {
+  unreadCount: number;
+  /** Null when there's no live Feed to mark. */
+  onMarkAllRead: (() => void) | null;
+}) {
+  return (
+    <button
+      type="button"
+      title="Mark all as read"
+      disabled={!onMarkAllRead || unreadCount === 0}
+      onClick={() => onMarkAllRead?.()}
+      className="flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+    >
+      <CheckCheck className="size-4" /> Mark all read
+    </button>
+  );
+}
+
+/** The "Powered by Knock" link, shown wherever the Feed is while required. */
+export function PoweredByKnock({ className }: { className?: string }) {
+  return (
+    <a
+      href={KNOCK_BRANDING_URL}
+      target="_blank"
+      rel="noreferrer"
+      className={cn(
+        "block text-center text-[11px] text-muted-foreground/70 transition-colors hover:text-muted-foreground",
+        className
+      )}
+    >
+      Powered by Knock
+    </a>
   );
 }
 
 function PopoverFooter({
   onClose,
   branding,
+  filter,
 }: {
   onClose: () => void;
   branding: boolean;
+  filter: FeedFilter;
 }) {
   return (
     <footer className="border-t">
-      {/* Pinned: always reachable, whatever the scroll position. */}
+      {/* Pinned: always reachable, whatever the scroll position. It carries
+          the current filter on to the full page. */}
       <Link
-        to="/notifications"
+        to={notificationsHref(filter)}
         onClick={onClose}
         className="flex items-center justify-center gap-1 px-4 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-muted/60"
       >
         View all notifications
         <ChevronRight className="size-4" />
       </Link>
-      {branding && (
-        <a
-          href={KNOCK_BRANDING_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="block pb-2 text-center text-[11px] text-muted-foreground/70 transition-colors hover:text-muted-foreground"
-        >
-          Powered by Knock
-        </a>
-      )}
+      {branding && <PoweredByKnock className="pb-2" />}
     </footer>
   );
 }
 
 /** The popover's body: rows, skeleton rows, an empty state or an error. */
-function FeedBodyView({
+export function FeedBodyView({
   body,
   renderRows,
 }: {
@@ -538,45 +790,24 @@ function FeedRows({
   onMarkRead: (item: FeedItem) => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const onLoadMoreRef = useRef(onLoadMore);
-  onLoadMoreRef.current = onLoadMore;
   const { visible: items, nextPageSize, capNote } = page;
-
   // Load the next page as the bottom scrolls into view, up to the cap.
-  useEffect(() => {
-    const sentinel = sentinelRef.current;
-    if (!sentinel || nextPageSize === null || !canFetch) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) onLoadMoreRef.current(nextPageSize);
-      },
-      { root: scrollRef.current, rootMargin: "120px" }
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [nextPageSize, canFetch, items.length]);
+  const sentinelRef = useLoadOnScroll({
+    rootRef: scrollRef,
+    nextPageSize,
+    canFetch,
+    loadedCount: items.length,
+    onLoadMore,
+  });
 
   return (
     <div ref={scrollRef} className="flex-1 overflow-y-auto">
-      {groupByDay(items, new Date()).map((group) => (
-        <section key={group.label}>
-          <h3 className="sticky top-0 z-10 border-b bg-popover/95 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground backdrop-blur">
-            {group.label}
-          </h3>
-          <ul>
-            {group.items.map((item) => (
-              <FeedRow
-                key={item.id}
-                item={item}
-                described={describe(item)}
-                onOpen={onOpen}
-                onMarkRead={onMarkRead}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
+      <FeedGroups
+        items={items}
+        describe={describe}
+        onOpen={onOpen}
+        onMarkRead={onMarkRead}
+      />
       <div
         ref={sentinelRef}
         className="px-4 py-3 text-center text-xs text-muted-foreground empty:py-1"
@@ -585,6 +816,76 @@ function FeedRows({
       </div>
     </div>
   );
+}
+
+/**
+ * Calls onLoadMore with the next page size whenever the returned sentinel
+ * scrolls into view of rootRef's element (the viewport when it's unset).
+ */
+export function useLoadOnScroll({
+  rootRef,
+  nextPageSize,
+  canFetch,
+  loadedCount,
+  onLoadMore,
+}: {
+  rootRef?: React.RefObject<HTMLElement | null>;
+  nextPageSize: number | null;
+  canFetch: boolean;
+  /** Rows loaded so far, so the sentinel is checked again after each page. */
+  loadedCount: number;
+  onLoadMore: (pageSize: number) => void;
+}) {
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const onLoadMoreRef = useRef(onLoadMore);
+  onLoadMoreRef.current = onLoadMore;
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel || nextPageSize === null || !canFetch) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) onLoadMoreRef.current(nextPageSize);
+      },
+      { root: rootRef?.current ?? null, rootMargin: "120px" }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [rootRef, nextPageSize, canFetch, loadedCount]);
+
+  return sentinelRef;
+}
+
+/** Feed rows grouped under sticky Today / Yesterday / Earlier headers. */
+export function FeedGroups({
+  items,
+  describe,
+  onOpen,
+  onMarkRead,
+}: {
+  items: FeedItem[];
+  describe: (item: FeedItem) => DescribedNotification | null;
+  onOpen: (item: FeedItem, href: string | null) => void;
+  onMarkRead: (item: FeedItem) => void;
+}) {
+  return groupByDay(items, new Date()).map((group) => (
+    <section key={group.label}>
+      <h3 className="sticky top-0 z-10 border-b bg-popover/95 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground backdrop-blur">
+        {group.label}
+      </h3>
+      <ul>
+        {group.items.map((item) => (
+          <FeedRow
+            key={item.id}
+            item={item}
+            described={describe(item)}
+            onOpen={onOpen}
+            onMarkRead={onMarkRead}
+          />
+        ))}
+      </ul>
+    </section>
+  ));
 }
 
 type RowIcon = { icon: React.ReactNode; tone: string };
