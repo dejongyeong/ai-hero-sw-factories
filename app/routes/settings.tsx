@@ -23,6 +23,10 @@ import { data, isRouteErrorResponse, Link } from "react-router";
 import { db } from "~/db";
 import { and, eq } from "drizzle-orm";
 import { formatPrice } from "~/lib/utils";
+import {
+  loadNotificationPreferences,
+  saveNotificationPreferences,
+} from "~/lib/notification-preferences.server";
 
 const settingsSchema = z.object({
   name: z.string().trim().min(1, "Name cannot be empty."),
@@ -75,7 +79,13 @@ export async function loader({ request }: Route.LoaderArgs) {
     )
     .all();
 
+  const notificationSwitches = await loadNotificationPreferences(
+    db,
+    currentUserId
+  );
+
   return {
+    notificationSwitches,
     user: {
       id: currentUser.id,
       name: currentUser.name,
@@ -104,6 +114,20 @@ export async function action({ request }: Route.ActionArgs) {
   }
 
   const formData = await request.formData();
+
+  if (formData.get("intent") === "notifications") {
+    const ticked = formData
+      .getAll("workflow")
+      .filter((value): value is string => typeof value === "string");
+    const saved = await saveNotificationPreferences(db, currentUser.id, ticked);
+    return saved
+      ? { notificationsSaved: true }
+      : data(
+          { notificationsError: "Could not save your Notification settings." },
+          { status: 502 }
+        );
+  }
+
   const parsed = parseFormData(formData, settingsSchema);
 
   if (!parsed.success) {
@@ -122,8 +146,9 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function Settings({ loaderData }: Route.ComponentProps) {
-  const { user, openRefundRequests } = loaderData;
+  const { user, openRefundRequests, notificationSwitches } = loaderData;
   const fetcher = useFetcher();
+  const notificationsFetcher = useFetcher<typeof action>();
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -135,6 +160,16 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
       if (firstError) toast.error(firstError);
     }
   }, [fetcher.state, fetcher.data]);
+
+  useEffect(() => {
+    const result = notificationsFetcher.data;
+    if (notificationsFetcher.state !== "idle" || !result) return;
+    if ("notificationsSaved" in result) {
+      toast.success("Notification settings saved.");
+    } else if ("notificationsError" in result) {
+      toast.error(result.notificationsError);
+    }
+  }, [notificationsFetcher.state, notificationsFetcher.data]);
 
   return (
     <div className="mx-auto max-w-7xl p-6 lg:p-8">
@@ -208,6 +243,55 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
           </fetcher.Form>
         </CardContent>
       </Card>
+
+      {notificationSwitches.length > 0 && (
+        <Card className="mt-8 max-w-md">
+          <CardHeader>
+            <h2 className="text-lg font-semibold">Notifications</h2>
+            <p className="text-sm text-muted-foreground">
+              Choose what reaches your Notification Feed. Refund updates are
+              always sent.
+            </p>
+          </CardHeader>
+          <CardContent>
+            <notificationsFetcher.Form method="post" className="space-y-4">
+              <input type="hidden" name="intent" value="notifications" />
+              {notificationSwitches.map((notification) => (
+                <div
+                  key={notification.workflow}
+                  className="flex items-start justify-between gap-4"
+                >
+                  <div>
+                    <Label htmlFor={`notification-${notification.workflow}`}>
+                      {notification.label}
+                    </Label>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {notification.description}
+                    </p>
+                  </div>
+                  <input
+                    id={`notification-${notification.workflow}`}
+                    type="checkbox"
+                    role="switch"
+                    name="workflow"
+                    value={notification.workflow}
+                    defaultChecked={notification.enabled}
+                    className="mt-1 size-4 shrink-0 accent-primary"
+                  />
+                </div>
+              ))}
+              <Button
+                type="submit"
+                disabled={notificationsFetcher.state !== "idle"}
+              >
+                {notificationsFetcher.state !== "idle"
+                  ? "Saving..."
+                  : "Save Notification settings"}
+              </Button>
+            </notificationsFetcher.Form>
+          </CardContent>
+        </Card>
+      )}
 
       {openRefundRequests.length > 0 && (
         <Card className="mt-8 max-w-md">
