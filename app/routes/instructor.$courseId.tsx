@@ -25,6 +25,7 @@ import {
 } from "~/db/schema";
 import { eq, and, or, sql, desc, gt, gte } from "drizzle-orm";
 import { formatDuration, formatPrice } from "~/lib/utils";
+import { notifyNewLesson } from "~/lib/notify.server";
 import { MonacoMarkdownEditor } from "~/components/monaco-markdown-editor";
 import { Card, CardContent, CardHeader } from "~/components/ui/card";
 import { Button } from "~/components/ui/button";
@@ -759,7 +760,8 @@ export async function action({ params, request }: Route.ActionArgs) {
         { status: 404 }
       );
     }
-    createLesson(moduleId, title, null, null, null, null);
+    const lesson = createLesson(moduleId, title, null, null, null, null);
+    await notifyNewLesson(db, lesson.id);
     return { success: true, field: "lesson" };
   }
 

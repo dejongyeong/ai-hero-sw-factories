@@ -295,7 +295,7 @@ describe("describeNotification", () => {
         seat_id: 9,
         actor_name: "Liam",
         course_title: "Introduction to TypeScript",
-        course_slug: "intro-to-typescript",
+        course_slug: "intro-ts",
         claimed_seats: 2,
         total_seats: 5,
         url: "/team",
@@ -310,6 +310,37 @@ describe("describeNotification", () => {
       href: "/team",
       category: "Team",
     });
+  });
+
+  const newLessons = {
+    lesson_id: 12,
+    course_id: 3,
+    lesson_title: "Generics",
+    course_title: "Introduction to TypeScript",
+    course_slug: "intro-ts",
+    url: "/courses/intro-ts",
+  };
+
+  it("describes one New lesson by its lesson, linking to the course page, under Lessons", () => {
+    expect(describeNotification("new-lessons", newLessons)).toEqual({
+      sentence: [
+        { text: "Generics", bold: true },
+        { text: " was added to ", bold: false },
+        { text: "Introduction to TypeScript", bold: true },
+      ],
+      href: "/courses/intro-ts",
+      category: "Lessons",
+    });
+  });
+
+  it("describes a batch of New lessons by their count", () => {
+    expect(
+      describeNotification("new-lessons", newLessons, 3)?.sentence
+    ).toEqual([
+      { text: "3 new lessons", bold: true },
+      { text: " in ", bold: false },
+      { text: "Introduction to TypeScript", bold: true },
+    ]);
   });
 });
 
